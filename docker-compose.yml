@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: clarifi-postgres
+    environment:
+      POSTGRES_USER: clarifi
+      POSTGRES_PASSWORD: clarifi_dev_password
+      POSTGRES_DB: clarifi
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clarifi"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - clarifi-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: clarifi-redis
+    command: redis-server --appendonly yes --requirepass clarifi_redis_pass
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - clarifi-network
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  clarifi-network:
+    driver: bridge

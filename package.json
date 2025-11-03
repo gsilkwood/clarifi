@@ -1,0 +1,38 @@
+{
+  "name": "clarifi-loanbot",
+  "version": "0.1.0-alpha",
+  "description": "Comprehensive loan origination system and CRM platform",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\"",
+    "build": "npm -w backend run build && npm -w frontend run build",
+    "test": "npm -w backend run test && npm -w frontend run test",
+    "test:coverage": "npm -w backend run test:coverage && npm -w frontend run test:coverage",
+    "lint": "npm -w backend run lint && npm -w frontend run lint",
+    "format": "npm -w backend run format && npm -w frontend run format",
+    "clean": "rm -rf backend/dist backend/node_modules frontend/.next frontend/node_modules node_modules",
+    "prepare": "husky install"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "husky": "^8.0.3"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "keywords": [
+    "loan",
+    "origination",
+    "crm",
+    "lending",
+    "financial",
+    "fintech"
+  ],
+  "author": "Clarity Financial",
+  "license": "PROPRIETARY"
+}
