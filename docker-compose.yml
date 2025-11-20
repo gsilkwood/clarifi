@@ -5,16 +5,15 @@ services:
     image: postgres:16-alpine
     container_name: clarifi-postgres
     environment:
-      POSTGRES_USER: clarifi
-      POSTGRES_PASSWORD: clarifi_dev_password
-      POSTGRES_DB: clarifi
-      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U clarifi"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
       timeout: 5s
       retries: 5

@@ -1,0 +1,587 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  ADMIN
+  BRANCH_MANAGER
+  LOAN_OFFICER
+  BROKER
+  BORROWER
+}
+
+enum LoanType {
+  REAL_ESTATE
+  BUSINESS
+}
+
+enum LoanPrimaryStatus {
+  LEAD
+  APP_STARTED
+  COMPLETED_APP
+  PRE_APPROVED
+  PROCESSING
+  UNDERWRITING
+  CLEAR_TO_CLOSE
+  CLOSING
+  CLOSED
+  SERVICING
+  ARCHIVED
+}
+
+enum DocumentStatus {
+  PENDING
+  UPLOADED
+  VERIFIED
+  REJECTED
+  ARCHIVED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+enum WorkflowTrigger {
+  APPLICATION_SUBMITTED
+  DOCUMENT_UPLOADED
+  STATUS_CHANGED
+  APPROVAL_NEEDED
+  TASK_COMPLETED
+}
+
+// ============================================================================
+// 1. USER TABLE
+// ============================================================================
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  password          String
+  firstName         String
+  lastName          String
+  phone             String?
+  role              UserRole  @default(BORROWER)
+  isActive          Boolean   @default(true)
+  lastLoginAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  borrower          Borrower?
+  loansAssigned     Loan[]    @relation("LoanOfficer")
+  tasksAssigned     Task[]    @relation("AssignedTo")
+  auditLogs         AuditLog[]
+  crmLeads          CrmLead[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+// ============================================================================
+// 2. BORROWER TABLE
+// ============================================================================
+
+model Borrower {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  companyName       String?
+  ssn               String?
+  creditScore       Int?
+  annualIncome      Float?
+  status            String    @default("ACTIVE")
+  notes             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  loans             Loan[]
+
+  @@index([userId])
+  @@map("borrowers")
+}
+
+// ============================================================================
+// 3. LOAN TABLE
+// ============================================================================
+
+model Loan {
+  id                String              @id @default(cuid())
+  borrowerId        String
+  loanProgramId     String
+  loanOfficerId     String?
+  primaryStatus     LoanPrimaryStatus   @default(LEAD)
+  subStatus         String?
+  amount            Float
+  rate              Float
+  term              Int
+  purpose           String?
+  applicationUrl    String?
+  notes             String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  borrower          Borrower     @relation(fields: [borrowerId], references: [id], onDelete: Cascade)
+  loanProgram       LoanProgram  @relation(fields: [loanProgramId], references: [id])
+  loanOfficer       User?        @relation("LoanOfficer", fields: [loanOfficerId], references: [id])
+  documents         Document[]
+  tasks             Task[]
+  aiDecisions       AiDecision[]
+  aiFeatures        AiFeature[]
+  aiFeedbacks       AiFeedback[]
+  commsMessages     CommsMessage[]
+
+  @@index([borrowerId])
+  @@index([loanProgramId])
+  @@index([loanOfficerId])
+  @@index([primaryStatus])
+  @@map("loans")
+}
+
+// ============================================================================
+// 4. LOAN PROGRAM TABLE
+// ============================================================================
+
+model LoanProgram {
+  id                String    @id @default(cuid())
+  name              String    @unique
+  type              LoanType
+  description       String?
+  minAmount         Float
+  maxAmount         Float
+  defaultRate       Float?
+  termOptions       String?
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  loans             Loan[]
+
+  @@index([type])
+  @@index([isActive])
+  @@map("loan_programs")
+}
+
+// ============================================================================
+// 5. LOAN STATUS TABLE
+// ============================================================================
+
+model LoanStatus {
+  id                String    @id @default(cuid())
+  name              LoanPrimaryStatus @unique
+  description       String?
+  displayOrder      Int
+  isTerminal        Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+
+  subStatuses       LoanSubStatus[]
+
+  @@map("loan_statuses")
+}
+
+// ============================================================================
+// 6. LOAN SUB-STATUS TABLE
+// ============================================================================
+
+model LoanSubStatus {
+  id                String    @id @default(cuid())
+  loanStatusId      String
+  name              String
+  description       String?
+  displayOrder      Int
+  createdAt         DateTime  @default(now())
+
+  loanStatus        LoanStatus @relation(fields: [loanStatusId], references: [id], onDelete: Cascade)
+
+  @@unique([loanStatusId, name])
+  @@index([loanStatusId])
+  @@map("loan_sub_statuses")
+}
+
+// ============================================================================
+// 7. DOCUMENT TABLE
+// ============================================================================
+
+model Document {
+  id                String          @id @default(cuid())
+  loanId            String
+  documentType      String
+  fileName          String
+  fileUrl           String
+  fileSize          Int?
+  mimeType          String?
+  storageKey        String?
+  status            DocumentStatus  @default(PENDING)
+  uploadedAt        DateTime?
+  verifiedAt        DateTime?
+  verifiedBy        String?
+  rejectionReason   String?
+  notes             String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  loan              Loan            @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+  @@index([documentType])
+  @@index([status])
+  @@map("documents")
+}
+
+// ============================================================================
+// 8. DOCUMENT TYPE TABLE
+// ============================================================================
+
+model DocumentType {
+  id                String    @id @default(cuid())
+  name              String    @unique
+  description       String?
+  isRequired        Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+
+  @@map("document_types")
+}
+
+// ============================================================================
+// 9. TASK TABLE
+// ============================================================================
+
+model Task {
+  id                String      @id @default(cuid())
+  loanId            String
+  assignedToId      String?
+  title             String
+  description       String?
+  status            TaskStatus  @default(TODO)
+  priority          Int         @default(5)
+  dueDate           DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  loan              Loan        @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  assignedTo        User?       @relation("AssignedTo", fields: [assignedToId], references: [id])
+
+  @@index([loanId])
+  @@index([assignedToId])
+  @@index([status])
+  @@map("tasks")
+}
+
+// ============================================================================
+// 10. WORKFLOW TABLE
+// ============================================================================
+
+model Workflow {
+  id                String            @id @default(cuid())
+  name              String            @unique
+  description       String?
+  trigger           WorkflowTrigger
+  action            String
+  conditions        String?
+  isActive          Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@index([isActive])
+  @@map("workflows")
+}
+
+// ============================================================================
+// 11. AUDIT LOG TABLE
+// ============================================================================
+
+model AuditLog {
+  id                String    @id @default(cuid())
+  userId            String?
+  entityType        String
+  entityId          String
+  action            String
+  changes           String?
+  ipAddress         String?
+  userAgent         String?
+  timestamp         DateTime  @default(now())
+
+  user              User?     @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([timestamp])
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// 12. PERMISSION TABLE
+// ============================================================================
+
+model Permission {
+  id                String    @id @default(cuid())
+  resource          String
+  action            String
+  description       String?
+  createdAt         DateTime  @default(now())
+
+  rolePermissions   RolePermission[]
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+// ============================================================================
+// 13. ROLE PERMISSION TABLE
+// ============================================================================
+
+model RolePermission {
+  id                String      @id @default(cuid())
+  role              UserRole
+  permissionId      String
+  createdAt         DateTime    @default(now())
+
+  permission        Permission  @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([role, permissionId])
+  @@index([role])
+  @@map("role_permissions")
+}
+
+// ============================================================================
+// 14. SYSTEM CONFIG TABLE
+// ============================================================================
+
+model SystemConfig {
+  id                String    @id @default(cuid())
+  key               String    @unique
+  value             String
+  description       String?
+  updatedAt         DateTime  @updatedAt
+
+  @@map("system_config")
+}
+
+// ============================================================================
+// 15. AI MODELS
+// ============================================================================
+
+model AiModel {
+  id          String   @id @default(cuid())
+  name        String
+  version     String
+  type        String
+  status      String
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  metadata    Json?
+
+  decisions   AiDecision[]
+
+  @@index([name, version])
+  @@map("ai_models")
+}
+
+// ============================================================================
+// 16. AI DECISIONS
+// ============================================================================
+
+model AiDecision {
+  id          String   @id @default(cuid())
+  loanId      String
+  modelId     String?
+  outcome     String
+  score       Float?
+  reasons     Json?
+  confidence  Float?
+  requiresHuman Boolean @default(false)
+  overridden  Boolean  @default(false)
+  overriddenBy String?
+  overrideReason String?
+  createdAt   DateTime @default(now())
+
+  loan        Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  model       AiModel? @relation(fields: [modelId], references: [id])
+  feedbacks   AiFeedback[]
+
+  @@index([loanId])
+  @@map("ai_decisions")
+}
+
+// ============================================================================
+// 17. AI FEATURES SNAPSHOT
+// ============================================================================
+
+model AiFeature {
+  id          String   @id @default(cuid())
+  loanId      String
+  snapshotAt  DateTime
+  features    Json
+
+  loan        Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId, snapshotAt])
+  @@map("ai_features")
+}
+
+// ============================================================================
+// 18. AI FEEDBACK
+// ============================================================================
+
+model AiFeedback {
+  id          String   @id @default(cuid())
+  loanId      String
+  decisionId  String?
+  label       String?
+  notes       String?
+  submittedBy String?
+  createdAt   DateTime @default(now())
+
+  loan        Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  decision    AiDecision? @relation(fields: [decisionId], references: [id])
+
+  @@index([loanId])
+  @@map("ai_feedback")
+}
+
+// ============================================================================
+// 19. CRM LEADS
+// ============================================================================
+
+model CrmLead {
+  id          String   @id @default(cuid())
+  source      String?
+  firstName   String?
+  lastName    String?
+  email       String?
+  phone       String?
+  status      String?
+  leadScore   Float?
+  ownerId     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  attributes  Json?
+
+  owner       User?    @relation(fields: [ownerId], references: [id])
+  contacts    CrmContact[]
+  messages    CommsMessage[]
+
+  @@index([ownerId])
+  @@map("crm_leads")
+}
+
+// ============================================================================
+// 20. CRM CONTACTS
+// ============================================================================
+
+model CrmContact {
+  id          String   @id @default(cuid())
+  leadId      String?
+  accountId   String?
+  email       String?
+  phone       String?
+  preferences Json?
+  createdAt   DateTime @default(now())
+
+  lead        CrmLead? @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([leadId])
+  @@map("crm_contacts")
+}
+
+// ============================================================================
+// 21. CRM CAMPAIGNS
+// ============================================================================
+
+model CrmCampaign {
+  id          String   @id @default(cuid())
+  name        String
+  type        String?
+  status      String?
+  budget      Float?
+  startDate   DateTime?
+  endDate     DateTime?
+  kpis        Json?
+
+  @@map("crm_campaigns")
+}
+
+// ============================================================================
+// 22. CRM SEGMENTS
+// ============================================================================
+
+model CrmSegment {
+  id            String   @id @default(cuid())
+  name          String
+  definition    Json?
+  lastRefreshed DateTime?
+
+  @@map("crm_segments")
+}
+
+// ============================================================================
+// 23. COMMS MESSAGES
+// ============================================================================
+
+model CommsMessage {
+  id            String   @id @default(cuid())
+  channel       String
+  direction     String
+  toRef         String?
+  fromRef       String?
+  subject       String?
+  body          String?
+  templateId    String?
+  status        String?
+  error         String?
+  relatedLoanId String?
+  relatedLeadId String?
+  sentiment     String?
+  createdAt     DateTime @default(now())
+
+  relatedLoan   Loan?    @relation(fields: [relatedLoanId], references: [id], onDelete: SetNull)
+  relatedLead   CrmLead? @relation(fields: [relatedLeadId], references: [id], onDelete: SetNull)
+
+  @@index([relatedLoanId])
+  @@index([relatedLeadId])
+  @@map("comms_messages")
+}
+
+// ============================================================================
+// 24. SOCIAL ACCOUNTS
+// ============================================================================
+
+model SocialAccount {
+  id          String   @id @default(cuid())
+  platform    String
+  handle      String
+  connectedBy String?
+  connectedAt DateTime @default(now())
+  status      String?
+
+  @@map("social_accounts")
+}
+
+// ============================================================================
+// 25. CONTENT ASSETS
+// ============================================================================
+
+model ContentAsset {
+  id          String   @id @default(cuid())
+  title       String
+  type        String?
+  body        String?
+  metadata    Json?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
+  @@map("content_assets")
+}
